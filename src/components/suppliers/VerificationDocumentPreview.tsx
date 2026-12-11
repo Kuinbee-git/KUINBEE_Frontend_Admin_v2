@@ -58,6 +58,8 @@ export function VerificationDocumentPreview({ applicationId, reviewId, documentI
       if (!status?.enrolled) {
         await enrollReviewerPasskey(code.trim());
         setCode('');
+        setStatus({ enrolled: true, enrollmentAvailable: false, verified: false });
+        return;
       }
       await verifyReviewerPasskey();
       setStatus(await getReviewerPasskeyStatus());
@@ -81,7 +83,7 @@ export function VerificationDocumentPreview({ applicationId, reviewId, documentI
           <DialogTitle>{documentId ? 'Verification document' : 'Reviewer passkey'}</DialogTitle>
           <DialogDescription>{documentId
             ? 'Access is limited to the assigned reviewer and logged.'
-            : 'Set up or verify your passkey for supplier document review.'}</DialogDescription>
+            : 'Use the device where you want to save your passkey. You can set it up directly on your phone.'}</DialogDescription>
         </DialogHeader>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {!status && !error && <p role="status">Checking reviewer access…</p>}

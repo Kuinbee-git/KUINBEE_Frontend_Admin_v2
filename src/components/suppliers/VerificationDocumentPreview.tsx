@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { getFriendlyErrorMessage } from '@/lib/utils/error.utils';
 import { supplierApplications } from '@/services/supplier-applications.service';
 import {
@@ -73,7 +74,10 @@ export function VerificationDocumentPreview({ applicationId, reviewId, documentI
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
       <DialogContent className="max-h-[90dvh] overflow-auto sm:max-w-4xl">
-        <DialogHeader><DialogTitle>Verification document</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>Verification document</DialogTitle>
+          <DialogDescription>Access is limited to the assigned reviewer and logged.</DialogDescription>
+        </DialogHeader>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {!status && !error && <p role="status">Checking reviewer access…</p>}
         {status && !status.verified && (
@@ -94,9 +98,8 @@ export function VerificationDocumentPreview({ applicationId, reviewId, documentI
         {status?.verified && (
           <div className="space-y-3">
             {image ? (
-              // The portal serves a watermarked raster, delivered as an authenticated blob.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={image} alt={`Verification document page ${page}`} className="mx-auto max-w-full rounded border" />
+              <Image unoptimized src={image} width={1600} height={1600}
+                alt={`Verification document page ${page}`} className="mx-auto h-auto max-w-full rounded border" />
             ) : !error && <p role="status">Preparing page…</p>}
             {pages > 1 && (
               <div className="flex items-center justify-between gap-3">

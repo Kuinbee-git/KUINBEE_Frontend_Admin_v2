@@ -6,18 +6,24 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
+import { useAuthorization } from '@/hooks/useAuthorization';
+import { getFriendlyErrorMessage } from '@/lib/utils/error.utils';
 import { supplierApplications } from '@/services/supplier-applications.service';
+import { VerificationDocumentPreview } from './VerificationDocumentPreview';
 import type { SupplierWorkspaceDto, SupplierReviewDecision } from '@/lib/supplier-onboarding-contracts';
 
 function Summary({values}: {values: Record<string, unknown>}) {return <dl className="grid grid-cols-1 md:grid-cols-[minmax(140px,1fr)_3fr] gap-x-6 gap-y-3 text-sm">{Object.entries(values).map(([key, value]) => <div className="contents" key={key}><dt className="text-muted-foreground capitalize">{key.replace(/([A-Z])/g, ' $1')}</dt><dd className="whitespace-pre-wrap break-words">{Array.isArray(value) ? value.join(', ') || 'Not supplied' : String(value || 'Not supplied')}</dd></div>)}</dl>;}
 export function SupplierApplicationReview({id}: {id: string}) {
+  const { user } = useAuthorization();
   const [data, setData] = useState<SupplierWorkspaceDto | null>(null); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false); const [reason, setReason] = useState(''); const [notes, setNotes] = useState(''); const [date, setDate] = useState('');
   const [confirm, setConfirm] = useState<SupplierReviewDecision['decision'] | null>(null);
+  const [preview, setPreview] = useState<{reviewId: string; documentId: string}>();
   useEffect(() => {let active = true;supplierApplications.get(id).then(value => {if (active) setData(value);}).catch(err => {if (active) setError(err.message);});return () => {active = false;};}, [id]);
   async function run(action: () => Promise<SupplierWorkspaceDto>, success: string) {setBusy(true);setError('');setNotice('');try {setData(await action());setNotice(success);setConfirm(null);}catch(err) {setError(err instanceof Error ? err.message : 'Unable to complete action');}finally {setBusy(false);}}
   const current = data?.reviews.find(review => review.decision === null);
   return <div className="p-4 md:p-8 max-w-6xl mx-auto space-y-6"><Link href="/dashboard/supplier-applications" className="text-sm underline">Back to applications</Link><h1 className="text-2xl font-semibold">{data?.identity.name || 'Supplier application'}</h1>
+    {preview && <VerificationDocumentPreview applicationId={id} {...preview} close={() => setPreview(undefined)} />}
     {error && <p role="alert" className="border border-destructive text-destructive rounded-lg p-4">{error}</p>}{notice && <p role="status" className="border rounded-lg p-4">{notice}</p>}
     {!data && !error && <p>Loading application…</p>}
     {data && <><p className="text-muted-foreground">{data.email} · {data.userId ? `Verification: ${data.verificationStatus}` : `Application: ${data.applicationStatus}`} · version {data.version}</p>
@@ -25,7 +31,54 @@ export function SupplierApplicationReview({id}: {id: string}) {
       <Card><CardHeader><CardTitle role="heading" aria-level={2}>{current ? 'Exact submitted information' : 'Current saved information'}</CardTitle></CardHeader><CardContent className="space-y-7">
         <Summary values={current?.snapshot.identity || data.identity}/><hr/><Summary values={current?.snapshot.capabilities || data.capabilities}/>
         {data.userId && <><hr/><Summary values={current?.snapshot.verificationDetails || data.verificationDetails}/></>}
-        {data.userId && <><hr/><h3 className="font-semibold">Private document evidence</h3><p className="text-sm text-muted-foreground">The submitted document set is fixed. Downloaded files are private verification evidence; file content inspection is a reviewer action.</p>{(current?.snapshot.documentChecklist || data.documentChecklist).map(slot => <section key={slot.key} className="py-3 border-b"><h4 className="font-medium">{slot.label} · {slot.required ? 'Required' : 'Optional'}</h4><p className="text-sm text-muted-foreground mt-2">{slot.acceptedAlternatives.join(' / ')}</p><ul className="mt-3 space-y-2">{(current?.snapshot.documents || data.documents).filter(d => d.requirementKey === slot.key).map(d => <li key={d.id}><button type="button" className="underline underline-offset-4 text-sm" onClick={async () => {try {const link = await supplierApplications.document(id, d.id);window.open(link.url, '_blank', 'noopener,noreferrer');}catch(err) {setError(err instanceof Error ? err.message : 'Could not download document');}}}>{d.name} · {(d.size / 1024).toFixed(0)} KB</button></li>)}</ul>{!(current?.snapshot.documents || data.documents).some(d => d.requirementKey === slot.key) && <p className="text-sm text-muted-foreground mt-2">Not supplied</p>}</section>)}</>}
+        {current?.phase === 'VERIFICATION' && (
+          <div className="space-y-4 border-t pt-4">
+            <h3 className="font-semibold">Submitted verification documents</h3>
+            {current.pickedByAdminId !== user?.id && (
+              <p className="text-sm text-muted-foreground">
+                The assigned reviewer can access documents from this submission.
+              </p>
+            )}
+            {current.snapshot.documentChecklist.map(slot => {
+              const documents = current.snapshot.documents.filter(d => d.requirementKey === slot.key);
+              return (
+                <section key={slot.key} className="border-b py-3">
+                  <h4 className="font-medium">{slot.label} · {slot.required ? 'Required' : 'Optional'}</h4>
+                  <p className="mt-2 text-sm text-muted-foreground">{slot.acceptedAlternatives.join(' / ')}</p>
+                  {documents.length === 0 ? (
+                    <p className="mt-2 text-sm text-muted-foreground">Not supplied</p>
+                  ) : (
+                    <ul className="mt-3 space-y-2">
+                      {documents.map(document => (
+                        <li key={document.id}>
+                          <Button variant="link" className="h-auto p-0"
+                            disabled={busy || current.pickedByAdminId !== user?.id}
+                            onClick={async () => {
+                              if (document.accessMode === 'PORTAL') {
+                                setPreview({reviewId: current.id, documentId: document.id});
+                                return;
+                              }
+                              setBusy(true);
+                              setError('');
+                              try {
+                                await supplierApplications.downloadDocument(id, current.id, document);
+                              } catch (error) {
+                                setError(getFriendlyErrorMessage(error));
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}>
+                            {document.accessMode === 'PORTAL' && 'View document · '}{document.name} · {Math.ceil(document.size / 1024)} KB
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        )}
       </CardContent></Card>
       {current && <Card><CardHeader><CardTitle role="heading" aria-level={2}>{current.phase === 'APPLICATION' ? 'Application qualification' : 'Final verification review'}</CardTitle></CardHeader><CardContent className="space-y-5">
         <p className="text-sm text-muted-foreground">Pick this exact submission before deciding. A concurrent or stale decision will be rejected. Inviting a supplier sends a secure email; approval opens supplier operations.</p>

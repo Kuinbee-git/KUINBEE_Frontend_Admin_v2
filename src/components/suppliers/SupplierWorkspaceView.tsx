@@ -35,6 +35,7 @@ import { getFriendlyErrorMessage } from '@/lib/utils/error.utils';
 import { openExternalUrl } from '@/lib/utils/url.utils';
 import { SupplierStage, Fields, SafeLink, dateTime, stageLabels } from './supplierWorkspaceUi';
 import { SupplierCatalogueSection } from './SupplierCatalogueSection';
+import { VerificationDocumentPreview } from './VerificationDocumentPreview';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -71,6 +72,7 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
     [summary, setSummary] = useState(''),
     [sourceUrl, setSourceUrl] = useState('');
   const [contractConfirm, setContractConfirm] = useState(false);
+  const [preview, setPreview] = useState<{reviewId: string; documentId: string}>();
   async function run(action: () => Promise<unknown>, message: string) {
     setBusy(true);
     setError('');
@@ -150,7 +152,7 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
   const r = data.record,
     a = data.review,
     current = a?.reviews.find((v) => !v.decision);
-  const documents = current?.snapshot.documents ?? a?.documents ?? [];
+  const documents = current?.snapshot.documents ?? [];
   const checklist = current?.snapshot.documentChecklist ?? a?.documentChecklist ?? [];
   const missing = checklist.filter(
     (s) => s.required && !documents.some((d) => d.requirementKey === s.key)
@@ -164,6 +166,7 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
   }
   return (
     <div>
+      {a && preview && <VerificationDocumentPreview applicationId={a.id} {...preview} close={() => setPreview(undefined)} />}
       <PageHeader
         title={r.name}
         description={
@@ -532,7 +535,11 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
                     <Section title="Required documents">
                       <p className="mb-4 text-sm text-muted-foreground">
                         {a.userId
-                          ? `${missing.length} required document slots missing. Opening a document does not approve it.`
+                          ? current?.phase !== 'VERIFICATION'
+                            ? 'Documents will appear when the supplier submits verification for review.'
+                            : current.pickedByAdminId === user?.id
+                              ? `${missing.length} required document slots missing.`
+                              : 'The assigned reviewer can access documents from this submission.'
                           : 'Documents are provided after the supplier accepts the invitation and creates their account.'}
                       </p>
                       <div className="divide-y">
@@ -561,15 +568,17 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
                                   key={d.id}
                                   variant="link"
                                   className="mt-2 h-auto whitespace-normal p-0 text-left"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    run(async () => {
-                                      const link = await supplierApplications.document(a.id, d.id);
-                                      openExternalUrl(link.url);
-                                    }, 'Private verification document opened.')
-                                  }
+                                  disabled={busy || !current || current.pickedByAdminId !== user?.id}
+                                  onClick={() => {
+                                    if (!current) return;
+                                    if (d.accessMode === 'PORTAL') return setPreview({reviewId: current.id, documentId: d.id});
+                                    void run(
+                                      () => supplierApplications.downloadDocument(a.id, current.id, d),
+                                      'Verification document download started.'
+                                    );
+                                  }}
                                 >
-                                  <Download />
+                                  {d.accessMode === 'PORTAL' ? 'View document ·' : <Download />}
                                   {d.name} · {Math.ceil(d.size / 1024)} KB
                                 </Button>
                               ))}
@@ -700,18 +709,16 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
                                 <Button
                                   variant="link"
                                   className="h-auto whitespace-normal p-0"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    run(
-                                      async () =>
-                                        openExternalUrl(
-                                          (await supplierApplications.document(a.id, d.id)).url
-                                        ),
-                                      'Historical document opened.'
-                                    )
-                                  }
+                                  disabled={busy || review.pickedByAdminId !== user?.id}
+                                  onClick={() => {
+                                    if (d.accessMode === 'PORTAL') return setPreview({reviewId: review.id, documentId: d.id});
+                                    void run(
+                                      () => supplierApplications.downloadDocument(a.id, review.id, d),
+                                      'Verification document download started.'
+                                    );
+                                  }}
                                 >
-                                  <Download />
+                                  {d.accessMode === 'PORTAL' ? 'View document ·' : <Download />}
                                   {d.name}
                                 </Button>
                               </p>

@@ -100,6 +100,15 @@ const details = {
   address: '',
   notes: '',
 };
+const verificationBytes = Buffer.from('%PDF-1.7\nSynthetic verification document.\n%%EOF');
+const verificationFile = {
+  id: 'synthetic-document',
+  requirementKey: 'identity',
+  name: 'Synthetic identity.pdf',
+  contentType: 'application/pdf',
+  size: verificationBytes.length,
+  createdAt: now,
+};
 const record = {
   recordId: 'application:synthetic-app',
   applicationId: 'synthetic-app',
@@ -337,6 +346,12 @@ const server = createServer(async (req, res) => {
       req.method === 'GET'
     ) {
       data = pending;
+    } else if (url.pathname === '/api/v1/admin/supplier-applications/synthetic-app/documents/synthetic-document') {
+      assert.equal(viewer, false);
+      assert.equal(url.searchParams.get('reviewId'), 'verification-review');
+      assert.equal(model.review.reviews[0].pickedByAdminId, 'synthetic-admin');
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'private, no-store' });
+      return res.end(verificationBytes);
     } else if (url.pathname === '/api/v1/admin/suppliers/directory') {
       let items = [model.record];
       const stage = url.searchParams.get('stage');
@@ -417,8 +432,11 @@ const server = createServer(async (req, res) => {
         });
         data = { id: 'evidence1' };
       } else if (url.pathname.endsWith('/pick')) {
-        pending.reviews[0].pickedByAdminId = 'synthetic-admin';
-        data = pending;
+        const target = url.pathname === '/api/v1/admin/supplier-applications/synthetic-app/pick'
+          ? model.review
+          : pending;
+        target.reviews[0].pickedByAdminId = 'synthetic-admin';
+        data = target;
       } else if (url.pathname.endsWith('/decision')) {
         assert.equal(body.reviewId, 'pending-review');
         assert.equal(body.version, pending.version);
@@ -560,8 +578,30 @@ try {
     }
   await account.click();
   assert(new URL(page.url()).pathname === '/dashboard/suppliers/synthetic-supplier');
+  model.review.verificationStatus = 'SUBMITTED';
+  model.review.reviews.unshift({
+    ...model.review.reviews[0],
+    id: 'verification-review',
+    phase: 'VERIFICATION',
+    version: model.review.version,
+    decision: null,
+    reviewedAt: null,
+    pickedByAdminId: null,
+    snapshot: { ...model.review.reviews[0].snapshot, documents: [verificationFile] },
+  });
+  await page.reload();
   await page.getByRole('tab', { name: 'Verification', exact: true }).click();
   assert(!/Signzy|Historical provider verification/i.test(await page.locator('body').innerText()));
+  const document = page.getByRole('button', { name: /Synthetic identity\.pdf/ });
+  await document.waitFor();
+  assert(await document.isDisabled());
+  await page.getByRole('button', { name: 'Pick submission', exact: true }).click();
+  const downloadEvent = page.waitForEvent('download');
+  await document.click();
+  const download = await downloadEvent;
+  assert.equal(download.suggestedFilename(), 'verification-synthetic-document.pdf');
+  assert.deepEqual(await readFile(await download.path()), verificationBytes);
+  assert.equal(page.context().pages().length, 1);
   await page.getByRole('tab', { name: 'Capabilities', exact: true }).click();
   await page.getByText(capabilities.capacity, { exact: true }).waitFor();
   await page.getByRole('tab', { name: 'Reviews & activity', exact: true }).click();
@@ -645,6 +685,7 @@ try {
         privateNoteSaved: true,
         sourceUploadBytes: payload.length,
         originalApplicationReviewPickAndDecision: true,
+        assignedReviewerDocumentDownload: true,
         restrictedRoleRedaction: true,
         responsiveThemes: ['light', 'dark'],
         viewports: [1440, 390],

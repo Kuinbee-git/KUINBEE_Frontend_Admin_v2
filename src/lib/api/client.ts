@@ -39,12 +39,15 @@ interface RequestConfig extends Omit<RequestInit, 'body'> {
   timeoutMs?: number;
   /** Session discovery expects 401 when signed out; it is not an expiry event. */
   skipSessionExpiry?: boolean;
+  /** Read a successful attachment response as binary, while parsing API errors normally. */
+  responseType?: 'blob' | 'preview';
 }
 
 interface ApiResponse<T> {
   data: T;
   status: number;
   ok: boolean;
+  headers: Headers;
 }
 
 // ============================================
@@ -84,7 +87,8 @@ class ApiClient {
    */
   private async handleResponse<T>(
     response: Response,
-    skipSessionExpiry = false
+    skipSessionExpiry = false,
+    responseType?: 'blob' | 'preview'
   ): Promise<ApiResponse<T>> {
     const contentType = response.headers.get('content-type');
     const isJson = contentType?.includes('application/json');
@@ -138,7 +142,13 @@ class ApiClient {
 
     // Parse successful response
     let data: T;
-    if (isJson) {
+    if (responseType === 'blob' || responseType === 'preview') {
+      const expected = responseType === 'preview' ? 'image/png' : 'application/octet-stream';
+      if (contentType?.split(';', 1)[0] !== expected) {
+        throw { code: 'INVALID_ATTACHMENT', message: 'The document response was invalid.', statusCode: response.status } satisfies ApiError;
+      }
+      data = (await response.blob()) as T;
+    } else if (isJson) {
       data = await response.json();
     } else if (contentType?.includes('text/')) {
       data = (await response.text()) as unknown as T;
@@ -150,6 +160,7 @@ class ApiClient {
       data,
       status: response.status,
       ok: true,
+      headers: response.headers,
     };
   }
 
@@ -165,6 +176,7 @@ class ApiClient {
       skipContentType,
       timeoutMs = REQUEST_TIMEOUT_MS,
       skipSessionExpiry = false,
+      responseType,
       ...rest
     } = config;
     const url = this.buildUrl(endpoint, params);
@@ -206,7 +218,7 @@ class ApiClient {
               : JSON.stringify(body),
       });
 
-      return await this.handleResponse<T>(response, skipSessionExpiry);
+      return await this.handleResponse<T>(response, skipSessionExpiry, responseType);
     } catch (error) {
       if (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError') {
         const apiError: ApiError = {

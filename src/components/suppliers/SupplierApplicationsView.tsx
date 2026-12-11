@@ -5,11 +5,13 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { supplierApplications, type ApplicationRow } from '@/services/supplier-applications.service';
+import { VerificationDocumentPreview } from './VerificationDocumentPreview';
 
 export function SupplierApplicationsView() {
   const [rows, setRows] = useState<ApplicationRow[]>([]); const [q, setQ] = useState(''); const [phase, setPhase] = useState('APPLICATION');
   const [state, setState] = useState('SUBMITTED'); const [page, setPage] = useState(1); const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [refresh, setRefresh] = useState(0);
+  const [showPasskey, setShowPasskey] = useState(false);
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {setLoading(true);setError('');supplierApplications.list({q, page, phase, state: state || undefined}).then(result => {
@@ -18,7 +20,8 @@ export function SupplierApplicationsView() {
     return () => {active = false;clearTimeout(timer);};
   }, [q, phase, state, page, refresh]);
   const options = phase === 'APPLICATION' ? ['DRAFT', 'SUBMITTED', 'INFORMATION_REQUESTED', 'INVITED', 'REJECTED'] : ['DRAFT', 'SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED', 'REJECTED'];
-  return <div className="space-y-6 p-4 md:p-8"><div><h1 className="text-2xl font-semibold">Supplier applications</h1><p className="mt-2 text-sm text-muted-foreground">Qualify applications, issue secure invitations and review submitted verification evidence.</p></div>
+  return <div className="space-y-6 p-4 md:p-8"><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-semibold">Supplier applications</h1><p className="mt-2 text-sm text-muted-foreground">Qualify applications, issue secure invitations and review submitted verification evidence.</p></div><Button variant="outline" onClick={() => setShowPasskey(true)}>Reviewer passkey</Button></div>
+    {showPasskey && <VerificationDocumentPreview close={() => setShowPasskey(false)} />}
     <Card><CardHeader><CardTitle role="heading" aria-level={2}>Review queue</CardTitle><CardDescription>Application qualification and final verification are separate decisions.</CardDescription></CardHeader><CardContent>
       <div className="grid gap-4 md:grid-cols-3 mb-6"><label htmlFor="supplier-application-phase" className="text-sm space-y-2"><span>Review stage</span><select id="supplier-application-phase" aria-label="Review stage" className="w-full rounded-md border p-2 bg-background" value={phase} onChange={e => {setPhase(e.target.value);setState('SUBMITTED');setPage(1);}}><option value="APPLICATION">Application qualification</option><option value="VERIFICATION">Supplier verification</option></select></label>
         <label htmlFor="supplier-application-status" className="text-sm space-y-2"><span>Status</span><select id="supplier-application-status" aria-label="Status" className="w-full rounded-md border p-2 bg-background" value={state} onChange={e => {setState(e.target.value);setPage(1);}}><option value="">All statuses</option>{options.map(option => <option key={option} value={option}>{option.replaceAll('_', ' ')}</option>)}</select></label>

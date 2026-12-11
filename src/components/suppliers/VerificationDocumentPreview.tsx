@@ -11,7 +11,10 @@ import {
   enrollReviewerPasskey, getReviewerPasskeyStatus, verifyReviewerPasskey,
 } from '@/services/supplier-verification-passkey.service';
 
-type Props = { applicationId: string; reviewId: string; documentId: string; close: () => void };
+type Props = { close: () => void } & (
+  | { applicationId: string; reviewId: string; documentId: string }
+  | { applicationId?: never; reviewId?: never; documentId?: never }
+);
 export function VerificationDocumentPreview({ applicationId, reviewId, documentId, close }: Props) {
   const [status, setStatus] = useState<Awaited<ReturnType<typeof getReviewerPasskeyStatus>>>();
   const [page, setPage] = useState(1);
@@ -30,7 +33,7 @@ export function VerificationDocumentPreview({ applicationId, reviewId, documentI
   }, []);
 
   useEffect(() => {
-    if (!status?.verified) return;
+    if (!status?.verified || !applicationId || !reviewId || !documentId) return;
     const controller = new AbortController();
     let url = '';
     supplierApplications.preview(applicationId, reviewId, documentId, page, controller.signal)
@@ -75,8 +78,10 @@ export function VerificationDocumentPreview({ applicationId, reviewId, documentI
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
       <DialogContent className="max-h-[90dvh] overflow-auto sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle>Verification document</DialogTitle>
-          <DialogDescription>Access is limited to the assigned reviewer and logged.</DialogDescription>
+          <DialogTitle>{documentId ? 'Verification document' : 'Reviewer passkey'}</DialogTitle>
+          <DialogDescription>{documentId
+            ? 'Access is limited to the assigned reviewer and logged.'
+            : 'Set up or verify your passkey for supplier document review.'}</DialogDescription>
         </DialogHeader>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {!status && !error && <p role="status">Checking reviewer access…</p>}
@@ -95,7 +100,8 @@ export function VerificationDocumentPreview({ applicationId, reviewId, documentI
             )}
           </div>
         )}
-        {status?.verified && (
+        {status?.verified && !documentId && <p role="status">Passkey verified for this session.</p>}
+        {status?.verified && documentId && (
           <div className="space-y-3">
             {image ? (
               <Image unoptimized src={image} width={1600} height={1600}

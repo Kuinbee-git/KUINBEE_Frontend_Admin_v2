@@ -17,7 +17,7 @@ const css = (
 ).css;
 const bundle = await build({
   stdin: {
-    contents: `import React from 'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{SuppliersView}from'./src/components/suppliers/SuppliersView';import{SupplierDetailView}from'./src/components/suppliers/SupplierDetailView';import{SupplierApplicationReview}from'./src/components/suppliers/SupplierApplicationReview';import{SupplierApplicationsView}from'./src/components/suppliers/SupplierApplicationsView';import{canAccess}from'./src/lib/authorization/authorization';import{getRouteAccessRequirement}from'./src/lib/authorization/route-access';import{useAuthStore}from'./src/store/auth.store';import{usePathname}from'next/navigation';const root=createRoot(document.getElementById('root'));const viewer=document.cookie.includes('fixture-role=viewer');const type=viewer?'ADMIN':'SUPERADMIN',permissions=viewer?['VIEW_SUPPLIER']:[];useAuthStore.getState().setUser({id:'synthetic-admin',email:'admin@example.test',userType:type,status:'ACTIVE',emailVerified:true});useAuthStore.getState().setPermissions(permissions);const client=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});function Route(){const p=usePathname();if(!canAccess(type,permissions,getRouteAccessRequirement(p)))return <p>Access denied by route permissions</p>;if(p==='/dashboard/suppliers')return <SuppliersView/>;if(p==='/dashboard/supplier-applications')return <SupplierApplicationsView/>;return p.startsWith('/dashboard/supplier-applications/')?<SupplierApplicationReview key={p} id={p.split('/').at(-1)}/>:<SupplierDetailView key={p} supplierId={p.split('/').at(-1)}/>};root.render(<QueryClientProvider client={client}><Route/></QueryClientProvider>);`,
+    contents: `import React from 'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{SuppliersView}from'./src/components/suppliers/SuppliersView';import{SupplierDetailView}from'./src/components/suppliers/SupplierDetailView';import{SupplierApplicationReview}from'./src/components/suppliers/SupplierApplicationReview';import{SupplierApplicationsView}from'./src/components/suppliers/SupplierApplicationsView';import{canAccess}from'./src/lib/authorization/authorization';import{getRouteAccessRequirement}from'./src/lib/authorization/route-access';import{useAuthStore}from'./src/store/auth.store';import{usePathname}from'next/navigation';const root=createRoot(document.getElementById('root'));const viewer=document.cookie.includes('fixture-role=viewer');const type=viewer?'ADMIN':'SUPERADMIN',permissions=viewer?['VIEW_SUPPLIER']:[];useAuthStore.getState().setUser({id:'synthetic-admin',email:'admin@example.test',userType:type,status:'ACTIVE',emailVerified:true});useAuthStore.getState().setPermissions(permissions);const client=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});function Route(){const p=usePathname();if(!canAccess(type,permissions,getRouteAccessRequirement(p)))return <p>Access denied by route permissions</p>;if(p==='/dashboard/suppliers')return <SuppliersView/>;if(p==='/dashboard/supplier-applications'){const stage=new URLSearchParams(location.search).get('stage')==='verification'?'VERIFICATION':'APPLICATION';return <SupplierApplicationsView key={stage} initialStage={stage}/>;}return p.startsWith('/dashboard/supplier-applications/')?<SupplierApplicationReview key={p} id={p.split('/').at(-1)}/>:<SupplierDetailView key={p} supplierId={p.split('/').at(-1)}/>};root.render(<QueryClientProvider client={client}><Route/></QueryClientProvider>);`,
     loader: 'jsx',
     resolveDir: process.cwd(),
   },
@@ -239,6 +239,8 @@ pending.reviews[0].id = 'pending-review';
 pending.reviews[0].decision = null;
 pending.reviews[0].pickedByAdminId = null;
 pending.reviews[0].snapshot.identity = pending.identity;
+let previewScan = 'PENDING';
+const previewImage = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA3sAAAAASUVORK5CYII=', 'base64');
 const supplierListItem = {
   supplier: {
     id: 'synthetic-supplier',
@@ -324,28 +326,32 @@ const server = createServer(async (req, res) => {
         );
       data = { items, total: items.length, page: 1, pageSize: 20 };
     } else if (url.pathname === '/api/v1/admin/supplier-applications') {
-      data = {
-        items: [
-          {
-            id: pending.id,
-            email: pending.email,
-            identity: pending.identity,
-            capabilities,
-            applicationStatus: pending.applicationStatus,
-            verificationStatus: 'DRAFT',
-            userId: null,
-            updatedAt: now,
-          },
-        ],
-        total: 1,
-        page: 1,
-        pageSize: 20,
-      };
-    } else if (
-      url.pathname === '/api/v1/admin/supplier-applications/pending-app' &&
-      req.method === 'GET'
-    ) {
+      const verification = url.searchParams.get('phase') === 'VERIFICATION';
+      const application = verification ? model.review : pending;
+      const status = verification ? application.verificationStatus : application.applicationStatus;
+      const filter = url.searchParams.get('state');
+      const items = !filter || status === filter ? [{ ...application, updatedAt: now }] : [];
+      data = { items, total: items.length, page: 1, pageSize: 20 };
+    } else if (req.method === 'GET' && url.pathname === '/api/v1/admin/supplier-applications/pending-app') {
       data = pending;
+    } else if (req.method === 'GET' && url.pathname === '/api/v1/admin/supplier-applications/synthetic-app') {
+      data = model.review;
+    } else if (url.pathname === '/api/v1/admin/supplier-verification-mfa') {
+      assert.equal(viewer, false);
+      data = { enrolled: true, enrollmentAvailable: false, verified: true };
+    } else if (/^\/api\/v1\/admin\/supplier-applications\/synthetic-app\/documents\/synthetic-document\/(status|preview\/[12])$/.test(url.pathname)) {
+      assert.equal(viewer, false);
+      assert.equal(url.searchParams.get('reviewId'), 'verification-review');
+      assert.equal(model.review.reviews[0].pickedByAdminId, 'synthetic-admin');
+      if (url.pathname.endsWith('/status')) {
+        data = { status: previewScan };
+      } else if (previewScan === 'CLEAN') {
+        res.writeHead(200, { 'content-type': 'image/png', 'x-page-count': '2', 'cache-control': 'private, no-store' });
+        return res.end(previewImage);
+      } else {
+        res.writeHead(409, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ success: false, error: { code: 'DOCUMENT_SCAN_REQUIRED', message: 'Scan pending' } }));
+      }
     } else if (url.pathname === '/api/v1/admin/supplier-applications/synthetic-app/documents/synthetic-document') {
       assert.equal(viewer, false);
       assert.equal(url.searchParams.get('reviewId'), 'verification-review');
@@ -479,6 +485,11 @@ try {
   await page.goto(base + '/dashboard/supplier-applications');
   await page.getByRole('heading', { name: 'Review queue', exact: true }).waitFor();
   await page.getByRole('link', { name: 'Synthetic pending applicant', exact: true }).waitFor();
+  await page.getByRole('tab', { name: 'Document verification', exact: true }).click();
+  await page.getByText('Nothing is awaiting review', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Show all statuses', exact: true }).click();
+  await page.getByRole('link', { name: identity.name, exact: true }).waitFor();
+  await page.getByRole('tab', { name: 'Applications', exact: true }).click();
   assert.equal(await page.getByRole('tab', { name: 'Capabilities', exact: true }).count(), 0);
   await page.getByRole('link', { name: 'Synthetic pending applicant', exact: true }).click();
   await page.getByRole('heading', { name: 'Exact submitted information', exact: true }).waitFor();
@@ -490,10 +501,17 @@ try {
     !requests.some((r) => r.path.includes('/suppliers/directory')),
     'Application screens must use the original application API'
   );
-  await page.getByRole('button', { name: 'Pick submission', exact: true }).click();
-  await page.getByRole('button', { name: 'INVITE', exact: true }).click();
-  await page.getByRole('group', { name: 'Confirm supplier decision', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: 'Invite supplier', exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'Assign to me', exact: true }).click();
+  await page.getByRole('button', { name: 'Request information', exact: true }).click();
+  const requestInfo = page.getByRole('dialog', { name: 'Request information', exact: true });
+  assert(await requestInfo.getByRole('button', { name: 'Confirm', exact: true }).isDisabled());
+  await requestInfo.getByLabel('Supplier feedback (required)').fill('Provide the requested capability information.');
+  assert(await requestInfo.getByRole('button', { name: 'Confirm', exact: true }).isEnabled());
+  await requestInfo.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Invite supplier', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Invite supplier', exact: true })
+    .getByRole('button', { name: 'Confirm', exact: true }).click();
   await page.getByRole('heading', { name: 'Invitation', exact: true }).waitFor();
   assert(
     actions.some(
@@ -595,7 +613,7 @@ try {
   const document = page.getByRole('button', { name: /Synthetic identity\.pdf/ });
   await document.waitFor();
   assert(await document.isDisabled());
-  await page.getByRole('button', { name: 'Pick submission', exact: true }).click();
+  await page.getByRole('button', { name: 'Assign to me', exact: true }).click();
   const downloadEvent = page.waitForEvent('download');
   await document.click();
   const download = await downloadEvent;
@@ -640,6 +658,29 @@ try {
     }
   await page.getByRole('link', { name: 'Back to suppliers', exact: true }).click();
   await page.getByRole('tab', { name: 'All suppliers', exact: true }).waitFor();
+  model.review.reviews[0].snapshot.documents = [{ ...verificationFile, accessMode: 'PORTAL' }];
+  model.review.reviews[0].pickedByAdminId = 'someone-else';
+  await page.goto(base + '/dashboard/supplier-applications/synthetic-app');
+  await page.getByText('Assigned to another reviewer', { exact: true }).waitFor();
+  const previewButton = page.getByRole('button', { name: 'Open Synthetic identity.pdf', exact: true });
+  assert(await previewButton.isDisabled());
+  assert.equal(await page.getByRole('button', { name: 'Approve verification', exact: true }).count(), 0);
+  model.review.reviews[0].pickedByAdminId = 'synthetic-admin';
+  await page.reload();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await previewButton.click();
+  const previewDialog = page.getByRole('dialog', { name: 'Verification document', exact: true });
+  await previewDialog.getByText('The security check has not cleared this file yet.', { exact: false }).waitFor();
+  previewScan = 'CLEAN';
+  await previewDialog.getByRole('button', { name: 'Retry preview' }).click();
+  await previewDialog.getByRole('img', { name: 'Verification document page 1', exact: true }).waitFor();
+  await previewDialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await previewDialog.getByRole('img', { name: 'Verification document page 2', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByText('1 of 1 opened on this page', { exact: true }).waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Review viewport overflow');
+  await page.getByRole('link', { name: 'Back to document verification', exact: true }).click();
+  await page.getByRole('tab', { name: 'Document verification', exact: true, selected: true }).waitFor();
   const viewer = await browser.newContext();
   await viewer.addCookies([{ name: 'fixture-role', value: 'viewer', url: base }]);
   const restricted = await viewer.newPage();

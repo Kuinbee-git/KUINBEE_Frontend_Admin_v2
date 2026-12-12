@@ -14,6 +14,13 @@ export const supplierApplications = {
     );
     return { image: response.data, pages: Number(response.headers.get('x-page-count')) };
   },
+  async scanStatus(id: string, reviewId: string, documentId: string, signal?: AbortSignal) {
+    const { data } = await apiClient.request<{ data: { status: 'PENDING' | 'CLEAN' | 'BLOCKED' } }>(
+      `${root}/${encodeURIComponent(id)}/documents/${encodeURIComponent(documentId)}/status`,
+      { params: { reviewId }, cache: 'no-store', signal }
+    );
+    return data.data.status;
+  },
   async downloadDocument(id: string, reviewId: string, document: SupplierOnboardingDocumentDto) {
     const response = await apiClient.request<Blob>(
       `${root}/${encodeURIComponent(id)}/documents/${encodeURIComponent(document.id)}`,

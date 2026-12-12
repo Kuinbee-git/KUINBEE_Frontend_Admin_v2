@@ -36,6 +36,7 @@ import { openExternalUrl } from '@/lib/utils/url.utils';
 import { SupplierStage, Fields, SafeLink, dateTime, stageLabels } from './supplierWorkspaceUi';
 import { SupplierCatalogueSection } from './SupplierCatalogueSection';
 import { VerificationDocumentPreview } from './VerificationDocumentPreview';
+import { currentSupplierReview } from './supplierReviewLabels';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -72,7 +73,8 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
     [summary, setSummary] = useState(''),
     [sourceUrl, setSourceUrl] = useState('');
   const [contractConfirm, setContractConfirm] = useState(false);
-  const [preview, setPreview] = useState<{reviewId: string; documentId: string}>();
+  const [preview, setPreview] = useState<{ reviewId: string; documentId: string; documentName: string }>();
+  const [verifyPasskey, setVerifyPasskey] = useState(false);
   async function run(action: () => Promise<unknown>, message: string) {
     setBusy(true);
     setError('');
@@ -151,7 +153,8 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
     );
   const r = data.record,
     a = data.review,
-    current = a?.reviews.find((v) => !v.decision);
+    current = a && currentSupplierReview(a);
+  const ownsReview = !!current?.pickedByAdminId && current.pickedByAdminId === user?.id;
   const documents = current?.snapshot.documents ?? [];
   const checklist = current?.snapshot.documentChecklist ?? a?.documentChecklist ?? [];
   const missing = checklist.filter(
@@ -167,6 +170,7 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
   return (
     <div>
       {a && preview && <VerificationDocumentPreview applicationId={a.id} {...preview} close={() => setPreview(undefined)} />}
+      {verifyPasskey && <VerificationDocumentPreview close={() => setVerifyPasskey(false)} />}
       <PageHeader
         title={r.name}
         description={
@@ -482,6 +486,26 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
               <>
                 {a ? (
                   <>
+                    {current && (
+                      <Section title="Reviewer assignment">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <p className="text-sm text-muted-foreground">
+                            {ownsReview ? 'Assigned to you' : current.pickedByAdminId
+                              ? 'Assigned to another reviewer'
+                              : 'Assign the submission to yourself to begin review.'}
+                          </p>
+                          {!current.pickedByAdminId && (
+                            <Button disabled={busy || !user} onClick={() => run(
+                              () => supplierApplications.action(a.id, 'pick', { version: a.version }),
+                              'Submission assigned to you.'
+                            )}>Assign to me</Button>
+                          )}
+                          {ownsReview && current.phase === 'VERIFICATION' && (
+                            <Button variant="outline" onClick={() => setVerifyPasskey(true)}>Reviewer passkey</Button>
+                          )}
+                        </div>
+                      </Section>
+                    )}
                     <Section
                       title={
                         current ? 'Submitted information under review' : 'Verification workspace'
@@ -537,8 +561,8 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
                         {a.userId
                           ? current?.phase !== 'VERIFICATION'
                             ? 'Documents will appear when the supplier submits verification for review.'
-                            : current.pickedByAdminId === user?.id
-                              ? `${missing.length} required document slots missing.`
+                            : ownsReview
+                              ? missing.length ? `${missing.length} required documents missing.` : 'Open each submitted document before approving.'
                               : 'The assigned reviewer can access documents from this submission.'
                           : 'Documents are provided after the supplier accepts the invitation and creates their account.'}
                       </p>
@@ -568,10 +592,10 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
                                   key={d.id}
                                   variant="link"
                                   className="mt-2 h-auto whitespace-normal p-0 text-left"
-                                  disabled={busy || !current || current.pickedByAdminId !== user?.id}
+                                  disabled={busy || !ownsReview}
                                   onClick={() => {
                                     if (!current) return;
-                                    if (d.accessMode === 'PORTAL') return setPreview({reviewId: current.id, documentId: d.id});
+                                    if (d.accessMode === 'PORTAL') return setPreview({reviewId: current.id, documentId: d.id, documentName: d.name});
                                     void run(
                                       () => supplierApplications.downloadDocument(a.id, current.id, d),
                                       'Verification document download started.'
@@ -586,7 +610,7 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
                         ))}
                       </div>
                     </Section>
-                    <ReviewActions data={data} busy={busy} run={run} />
+                    {(!current || ownsReview) && <ReviewActions key={current?.id ?? a.id} data={data} busy={busy} run={run} />}
                   </>
                 ) : (
                   <Section title="Historical onboarding">
@@ -711,7 +735,7 @@ export function SupplierWorkspaceView({ recordId }: { recordId: string }) {
                                   className="h-auto whitespace-normal p-0"
                                   disabled={busy || review.pickedByAdminId !== user?.id}
                                   onClick={() => {
-                                    if (d.accessMode === 'PORTAL') return setPreview({reviewId: review.id, documentId: d.id});
+                                    if (d.accessMode === 'PORTAL') return setPreview({reviewId: review.id, documentId: d.id, documentName: d.name});
                                     void run(
                                       () => supplierApplications.downloadDocument(a.id, review.id, d),
                                       'Verification document download started.'
@@ -1121,7 +1145,7 @@ function ReviewActions({
 }) {
   const { user } = useAuthorization(),
     a = data.review!;
-  const current = a.reviews.find((r) => !r.decision);
+  const current = currentSupplierReview(a);
   const [reason, setReason] = useState(''),
     [notes, setNotes] = useState(''),
     [date, setDate] = useState('');
@@ -1129,7 +1153,6 @@ function ReviewActions({
     SupplierReviewDecision['decision'] | 'resend' | 'revoke' | 'reopen' | null
   >(null);
   const owned = !!current?.pickedByAdminId && current.pickedByAdminId === user?.id;
-  const blocked = !!current?.pickedByAdminId && !owned;
   const required =
     !!confirm && ['REQUEST_INFORMATION', 'REQUEST_CHANGES', 'REJECT'].includes(confirm);
   const invitationState = a.invitation?.acceptedAt
@@ -1142,7 +1165,7 @@ function ReviewActions({
           ? 'Awaiting acceptance'
           : 'Not issued';
   async function submit() {
-    if (!confirm) return;
+    if (!confirm || (current && !owned)) return;
     const action = confirm;
     const success = await run(() => {
       if (action === 'resend' || action === 'revoke')
@@ -1171,27 +1194,6 @@ function ReviewActions({
       <div className="space-y-4">
         {current ? (
           <>
-            <p className="text-sm text-muted-foreground">
-              {blocked
-                ? 'Another admin has picked this submission.'
-                : owned
-                  ? 'You are reviewing this submission.'
-                  : 'Pick this submission before recording a decision.'}
-            </p>
-            {!owned && (
-              <Button
-                variant="outline"
-                disabled={busy || blocked}
-                onClick={() =>
-                  run(
-                    () => supplierApplications.action(a.id, 'pick', { version: a.version }),
-                    'Submission assigned to you.'
-                  )
-                }
-              >
-                Pick submission
-              </Button>
-            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="review-feedback">Supplier-facing feedback</Label>

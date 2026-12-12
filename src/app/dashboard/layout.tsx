@@ -103,7 +103,7 @@ const NAV_ITEMS: AdminNavItem[] = [
   },
   {
     id: 'supplier-kyc',
-    label: 'Supplier Applications',
+    label: 'Supplier reviews',
     icon: ClipboardList,
     href: '/dashboard/supplier-applications',
     group: 'review',

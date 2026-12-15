@@ -15,7 +15,8 @@ export function seed(choice = 'FULL_AND_SAMPLE', count) {
   const datasetId = id(sequence++),
     contentId = id(sequence++),
     priceId = id(sequence++);
-  const components =
+  const metadataOnly = choice === 'METADATA_ONLY';
+  const components = metadataOnly ? [] :
     choice === 'FULL_AND_SAMPLE'
       ? ['FULL', 'SAMPLE']
       : [choice === 'SAMPLE_ONLY' ? 'SAMPLE' : 'FULL'];
@@ -24,7 +25,7 @@ export function seed(choice = 'FULL_AND_SAMPLE', count) {
     overview: 'A defined test collection',
     description: 'The frozen supplier description.',
     dataQuality: 'Supplier declared quality',
-    license: 'CC-BY-4.0',
+    license: metadataOnly ? 'Access and licensing are subject to separate approval.' : 'CC-BY-4.0',
     primaryCategoryId: 'category',
     secondaryCategoryIds: [],
     sourceId: 'source',
@@ -45,7 +46,7 @@ export function seed(choice = 'FULL_AND_SAMPLE', count) {
     collectionMeasurements: [
       { metric: 'AUDIO_DURATION', state: 'KNOWN', value: '200', unit: 'HOUR' },
     ],
-    ...(choice === 'FULL_ONLY'
+    ...(metadataOnly || choice === 'FULL_ONLY'
       ? {}
       : {
           sampleMeasurements: [
@@ -56,7 +57,7 @@ export function seed(choice = 'FULL_AND_SAMPLE', count) {
             coverage: 'A subset of the represented collection',
           },
         }),
-    ...(choice === 'SAMPLE_ONLY' ? {} : { fullCompleteness: true }),
+    ...(metadataOnly || choice === 'SAMPLE_ONLY' ? {} : { fullCompleteness: true }),
     profiles: { audio: { content: 'SPEECH', languages: ['English'] } },
   };
   const state = {
@@ -118,7 +119,7 @@ export function seed(choice = 'FULL_AND_SAMPLE', count) {
       metadata,
       uploadChoice: choice,
       pricingReference: { id: priceId, revision: 1 },
-      pricingAtSubmission: { isPaid: false, price: null, currency: 'INR' },
+      pricingAtSubmission: { ...(metadataOnly ? { mode: 'ENQUIRY' } : {}), isPaid: false, price: null, currency: 'INR' },
       dependencyFingerprint: 'a'.repeat(64),
       dependenciesChanged: false,
       selectedFiles: members.length,

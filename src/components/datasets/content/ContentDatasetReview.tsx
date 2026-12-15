@@ -125,22 +125,29 @@ export function ContentDatasetReview({
   const needsPriceApproval = Boolean(state?.pricing?.isPaid && state.pricing.status !== 'ACTIVE');
   const offer = frozen?.metadata.fullCollectionOffer;
   const sampleOnly = frozen?.uploadChoice === 'SAMPLE_ONLY';
-  const commercialPrice = offer?.pricePerFile
-    ? formatReviewPricePerFile(offer.pricePerFile)
-    : offer
-      ? 'Price on request'
-      : state?.pricing
-        ? sampleOnly
-          ? 'Free sample'
-          : priceLabel(state.pricing)
-        : 'Not recorded';
+  const metadataOnly = frozen?.uploadChoice === 'METADATA_ONLY';
+  const commercialPrice = metadataOnly
+    ? 'By enquiry'
+    : offer?.pricePerFile
+      ? formatReviewPricePerFile(offer.pricePerFile)
+      : offer
+        ? 'Price on request'
+        : state?.pricing
+          ? sampleOnly
+            ? 'Free sample'
+            : priceLabel(state.pricing)
+          : 'Not recorded';
   const material = DATASET_UPLOAD_CHOICES.find(
     (entry) => entry.value === frozen?.uploadChoice
   )?.label;
   const sections = [
     ['overview', 'Overview'],
-    ['files', 'Files'],
-    ['pricing', 'Pricing'],
+    ...(metadataOnly
+      ? []
+      : [
+          ['files', 'Files'],
+          ['pricing', 'Pricing'],
+        ]),
     ['assessment', 'Assessment'],
     ...(state?.publishedContentId ? [['published', 'Published listing']] : []),
   ];
@@ -214,7 +221,13 @@ export function ContentDatasetReview({
               />
             </ReviewMetric>
             <ReviewMetric label="Submission">
-              {material} · {frozen.selectedFiles} {frozen.selectedFiles === 1 ? 'file' : 'files'}
+              {material}
+              {!metadataOnly && (
+                <>
+                  {' '}
+                  · {frozen.selectedFiles} {frozen.selectedFiles === 1 ? 'file' : 'files'}
+                </>
+              )}
             </ReviewMetric>
             <ReviewMetric label={offer ? 'Full collection offer' : 'Price'}>
               {commercialPrice}
@@ -392,7 +405,7 @@ export function ContentDatasetReview({
                           .map((item) => item.name)
                           .join(', '),
                       ],
-                      ['License', frozen.common.license],
+                      [metadataOnly ? 'Access terms' : 'License', frozen.common.license],
                       ['Source', frozen.common.source.name],
                       [
                         'Source verification',
@@ -437,100 +450,107 @@ export function ContentDatasetReview({
                 />
                 <details className="border-t border-[var(--border-default)] pt-4">
                   <summary className="cursor-pointer text-sm font-semibold">
-                    Scoped collection, sample and modality details
+                    {metadataOnly
+                      ? 'Collection and modality details'
+                      : 'Scoped collection, sample and modality details'}
                   </summary>
                   <div className="mt-4">
                     <ReviewContentMetadata metadata={frozen.metadata} />
                   </div>
                 </details>
               </ReviewSection>
-              <ReviewSection
-                id="files"
-                title="Submitted files and relationships"
-                className={'scroll-mt-4 ' + card}
-              >
-                <ContentReviewInventory
-                  key={signature}
-                  review={review}
-                  actorId={actorId}
-                  locked={locked}
-                />
-              </ReviewSection>
-              <ReviewSection
-                id="pricing"
-                title="Pricing and buyer access"
-                className={'scroll-mt-4 ' + card}
-              >
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-muted)] p-4">
-                    <p className={subdued}>
-                      {sampleOnly ? 'Evaluation sample' : 'Marketplace access'}
-                    </p>
-                    <p className="mt-1 text-lg font-semibold">
-                      {state.pricing ? priceLabel(state.pricing) : 'Not recorded'}
-                    </p>
-                    {state.pricing && (
-                      <p className={'mt-1 ' + subdued}>
-                        {sampleOnly
-                          ? 'Free download for signed-in buyers.'
-                          : state.pricing.isPaid
-                            ? 'Checkout for the uploaded full dataset.'
-                            : 'Free access to the uploaded full dataset.'}
-                      </p>
-                    )}
-                  </div>
-                  {offer && (
-                    <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-muted)] p-4">
-                      <p className={subdued}>Full collection · enquiry only</p>
-                      <p className="mt-1 text-lg font-semibold">{commercialPrice}</p>
-                      <p className={'mt-1 ' + subdued}>{offer.terms}</p>
-                    </div>
-                  )}
-                </div>
-                {state.pricing && (
-                  <ReviewFacts
-                    rows={[
-                      [
-                        'Current price status',
-                        <StatusBadge
-                          key="pricing-status"
-                          status={reviewLabel(state.pricing.status)}
-                          semanticType={
-                            state.pricing.status === 'ACTIVE'
-                              ? 'success'
-                              : getVerificationStatusSemantic(state.pricing.status)
-                          }
-                        />,
-                      ],
-                      ['Current pricing revision', state.pricing.revision],
-                      ['Access pricing at submission', priceLabel(frozen.pricingAtSubmission)],
-                      ['Pricing revision at submission', frozen.pricingReference.revision],
-                      ['Pricing feedback', state.pricing.notes],
-                      ['Pricing rejection reason', state.pricing.rejectionReason],
-                    ]}
-                  />
-                )}
-                {pricePending && (
-                  <div className="space-y-3 border-t border-[var(--border-default)] pt-4">
-                    <h3 className="font-medium">Pricing decision</h3>
-                    <ReviewDecisionForm
-                      key={'price:' + signature}
+              {!metadataOnly && (
+                <>
+                  <ReviewSection
+                    id="files"
+                    title="Submitted files and relationships"
+                    className={'scroll-mt-4 ' + card}
+                  >
+                    <ContentReviewInventory
+                      key={signature}
                       review={review}
                       actorId={actorId}
-                      target="PRICE"
-                      permissions={actions}
-                      disabled={locked || !ownAssignment}
-                      execute={execute}
+                      locked={locked}
                     />
-                  </div>
-                )}
-              </ReviewSection>
+                  </ReviewSection>
+                  <ReviewSection
+                    id="pricing"
+                    title="Pricing and buyer access"
+                    className={'scroll-mt-4 ' + card}
+                  >
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-muted)] p-4">
+                        <p className={subdued}>
+                          {sampleOnly ? 'Evaluation sample' : 'Marketplace access'}
+                        </p>
+                        <p className="mt-1 text-lg font-semibold">
+                          {state.pricing ? priceLabel(state.pricing) : 'Not recorded'}
+                        </p>
+                        {state.pricing && (
+                          <p className={'mt-1 ' + subdued}>
+                            {sampleOnly
+                              ? 'Free download for signed-in buyers.'
+                              : state.pricing.isPaid
+                                ? 'Checkout for the uploaded full dataset.'
+                                : 'Free access to the uploaded full dataset.'}
+                          </p>
+                        )}
+                      </div>
+                      {offer && (
+                        <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-muted)] p-4">
+                          <p className={subdued}>Full collection · enquiry only</p>
+                          <p className="mt-1 text-lg font-semibold">{commercialPrice}</p>
+                          <p className={'mt-1 ' + subdued}>{offer.terms}</p>
+                        </div>
+                      )}
+                    </div>
+                    {state.pricing && (
+                      <ReviewFacts
+                        rows={[
+                          [
+                            'Current price status',
+                            <StatusBadge
+                              key="pricing-status"
+                              status={reviewLabel(state.pricing.status)}
+                              semanticType={
+                                state.pricing.status === 'ACTIVE'
+                                  ? 'success'
+                                  : getVerificationStatusSemantic(state.pricing.status)
+                              }
+                            />,
+                          ],
+                          ['Current pricing revision', state.pricing.revision],
+                          ['Access pricing at submission', priceLabel(frozen.pricingAtSubmission)],
+                          ['Pricing revision at submission', frozen.pricingReference.revision],
+                          ['Pricing feedback', state.pricing.notes],
+                          ['Pricing rejection reason', state.pricing.rejectionReason],
+                        ]}
+                      />
+                    )}
+                    {pricePending && (
+                      <div className="space-y-3 border-t border-[var(--border-default)] pt-4">
+                        <h3 className="font-medium">Pricing decision</h3>
+                        <ReviewDecisionForm
+                          key={'price:' + signature}
+                          review={review}
+                          actorId={actorId}
+                          target="PRICE"
+                          permissions={actions}
+                          disabled={locked || !ownAssignment}
+                          execute={execute}
+                        />
+                      </div>
+                    )}
+                  </ReviewSection>
+                </>
+              )}
               <ReviewSection
                 id="assessment"
                 title="KDTS assessment"
                 className={'scroll-mt-4 ' + card}
               >
                 <ContentAssessment
+                  metadataOnly={metadataOnly}
                   key={'assessment:' + signature}
                   state={state}
                   contentId={frozen.id}

@@ -100,6 +100,7 @@ function PublishedContent({ review, actorId, locked, canAssess, execute }: Props
   const { published, assessment } = result.data,
     frozen = published.publishedContent!;
   const publication = published.publication!;
+  const metadataOnly = frozen.uploadChoice === 'METADATA_ONLY';
   const offer = frozen.metadata.fullCollectionOffer;
   return (
     <div className="mt-4 space-y-5" data-published-content={frozen.id}>
@@ -119,7 +120,7 @@ function PublishedContent({ review, actorId, locked, canAssess, execute }: Props
         rows={[
           ['Published title', frozen.common.title],
           [
-            'What was uploaded',
+            'Listing type',
             DATASET_UPLOAD_CHOICES.find((item) => item.value === frozen.uploadChoice)?.label,
           ],
           [
@@ -138,7 +139,10 @@ function PublishedContent({ review, actorId, locked, canAssess, execute }: Props
             'Collection or capture period captured for published content · supplier declared',
             formatDatasetCollectionPeriod(frozen.metadata.collectionPeriod),
           ],
-          ['License captured for published content', frozen.common.license],
+          [
+            metadataOnly ? 'Published access terms' : 'License captured for published content',
+            frozen.common.license,
+          ],
           ['Overview captured for published content', frozen.common.overview],
           ['Description captured for published content', frozen.common.description],
           ['Quality statement captured for published content', frozen.common.dataQuality],
@@ -152,9 +156,11 @@ function PublishedContent({ review, actorId, locked, canAssess, execute }: Props
             frozen.uploadChoice === 'SAMPLE_ONLY'
               ? 'Sample price at publication'
               : 'Access price at publication',
-            publication.pricingAtPublication.isPaid
-              ? `${publication.pricingAtPublication.price} ${publication.pricingAtPublication.currency}`
-              : 'Free',
+            metadataOnly
+              ? 'By enquiry'
+              : publication.pricingAtPublication.isPaid
+                ? `${publication.pricingAtPublication.price} ${publication.pricingAtPublication.currency}`
+                : 'Free',
           ],
           ...(offer
             ? ([
@@ -186,19 +192,26 @@ function PublishedContent({ review, actorId, locked, canAssess, execute }: Props
           <ReviewContentMetadata metadata={frozen.metadata} />
         </div>
       </details>
+      {!metadataOnly && (
+        <div className="border-t pt-4" style={{ borderColor: 'var(--border-default)' }}>
+          <h3 className="font-semibold mb-3">Published files and relationships</h3>
+          <ContentReviewInventory
+            review={{ state: published.state, submittedContent: frozen }}
+            actorId={actorId}
+            locked={locked}
+            target="PUBLISHED"
+            publicationId={publication.id}
+          />
+        </div>
+      )}
       <div className="border-t pt-4" style={{ borderColor: 'var(--border-default)' }}>
-        <h3 className="font-semibold mb-3">Published files and relationships</h3>
-        <ContentReviewInventory
-          review={{ state: published.state, submittedContent: frozen }}
-          actorId={actorId}
-          locked={locked}
-          target="PUBLISHED"
-          publicationId={publication.id}
-        />
-      </div>
-      <div className="border-t pt-4" style={{ borderColor: 'var(--border-default)' }}>
-        <h3 className="font-semibold mb-3">KDTS assessment of published material</h3>
+        <h3 className="font-semibold mb-3">
+          {metadataOnly
+            ? 'KDTS assessment of published metadata'
+            : 'KDTS assessment of published material'}
+        </h3>
         <ContentAssessment
+          metadataOnly={metadataOnly}
           state={published.state}
           contentId={frozen.id}
           target="PUBLISHED"

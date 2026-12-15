@@ -506,6 +506,21 @@ try {
       body: Buffer.alloc(48),
     });
   });
+  const metadataOnly = add('METADATA_ONLY');
+  await open(page, metadataOnly);
+  await page.getByText('Metadata only', { exact: true }).waitFor();
+  await page.getByText('By enquiry', { exact: true }).waitFor();
+  assert.equal(await page.getByText('Pricing and buyer access', { exact: true }).count(), 0);
+  assert.equal(await page.getByText('Submitted files and relationships', { exact: true }).count(), 0);
+  assert.equal(requests.filter(r => r.path?.includes('inventory') || r.method === 'POST').length, 0);
+  await button(page, 'Pick for review').click();
+  await enabled(button(page, 'Approve Dataset'));
+  await decide(page, 'Dataset', 'Approve', 'Reviewed the supplier listing details.');
+  await page.getByText('Verified', { exact: true }).first().waitFor();
+  assert.equal(metadataOnly.state.publishedContentId, null);
+  requests.length = 0;
+  console.log('PASS metadata-only submission uses the existing decision, without inventory, pricing controls or automatic publication');
+
   for (const choice of ['SAMPLE_ONLY', 'FULL_ONLY', 'FULL_AND_SAMPLE']) {
     const m = add(choice);
     await open(page, m);

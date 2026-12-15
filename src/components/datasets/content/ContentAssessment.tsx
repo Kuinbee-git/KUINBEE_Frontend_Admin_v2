@@ -16,6 +16,7 @@ const box = {
   color: 'var(--text-primary)',
 };
 export function ContentAssessment({
+  metadataOnly,
   state,
   contentId,
   target,
@@ -25,6 +26,7 @@ export function ContentAssessment({
   execute,
 }: {
   state: Pick<AdminDatasetReview['state'], 'datasetId' | 'workflowRevision' | 'publishedContentId'>;
+  metadataOnly: boolean;
   contentId: string;
   target: 'REVIEWED' | 'PUBLISHED';
   current: AdminDatasetAssessment['assessment'];
@@ -64,14 +66,21 @@ export function ContentAssessment({
   }
   return (
     <div className="space-y-4">
-      <p className="text-sm">
-        Assessment covers{' '}
-        {current?.scope.uploadedComponents
-          .map((value) => (value === 'FULL' ? 'uploaded full material' : 'uploaded sample'))
-          .join(' and ') ?? 'the uploaded components of this submission'}
-        . The represented collection remains supplier declared. A sample assessment does not inspect
-        unseen full material.
-      </p>
+      {metadataOnly ? (
+        <p className="text-sm">
+          Assessment covers the submitted metadata only. Collection details are supplier
+          declarations.
+        </p>
+      ) : (
+        <p className="text-sm">
+          Assessment covers{' '}
+          {current?.scope.uploadedComponents
+            .map((value) => (value === 'FULL' ? 'uploaded full material' : 'uploaded sample'))
+            .join(' and ') ?? 'the uploaded components of this submission'}
+          . The represented collection remains supplier declared. A sample assessment does not
+          inspect unseen full material.
+        </p>
+      )}
       <ReviewFacts
         rows={[
           ['Current ' + label + ' assessment', current ? current.finalScore : 'Not assessed'],
